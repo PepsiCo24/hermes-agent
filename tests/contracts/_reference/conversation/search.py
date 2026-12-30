@@ -366,6 +366,7 @@ class _Session:
     delegate_child: bool = False
     #: Stored ``(user_id, chat_id, chat_type)``, what a ``SenderScope`` judges.
     origin: tuple = (None, None, None)
+    archived: bool = False
 
 
 @dataclass
@@ -458,7 +459,7 @@ class InMemorySessionSearch:
             started = row["started_at"]
             sessions[sid] = _Session(sid, row["source"], row["model"], started.timestamp() if started is not None else None,
                                      "_delegate_from" in (row.get("model_config") or {}),
-                                     (row.get("user_id"), row.get("chat_id"), row.get("chat_type")))
+                                     (row.get("user_id"), row.get("chat_id"), row.get("chat_type")), archived=row["archived"])
         out: dict[str, list[_Row]] = {}
         for sid, transcript in transcripts_of(self._backend, scope).items():
             if sid not in sessions:
@@ -561,12 +562,12 @@ class InMemorySessionSearch:
                         limit: int = 20, offset: int = 0, sort: SearchSort = SearchSort.RELEVANCE, include_inactive: bool = False,
                         fields: Optional[Collection[str]] = None, after_ts: Optional[int] = None,
                         before_ts: Optional[int] = None, session_ids: Optional[Sequence[str]] = None,
-                        compacted_in_session: str | Sequence[str] | None = None, sender_scope: Optional[SenderScope] = None) -> tuple[SearchHit, ...]:
+                        compacted_in_session: str | Sequence[str] | None = None, sender_scope: Optional[SenderScope] = None, exclude_archived: bool = False) -> tuple[SearchHit, ...]:
         if compacted_in_session is not None and not isinstance(compacted_in_session, str):
             return tuple(hit for sid in compacted_in_session for hit in self.search_messages(
                 query, source_filter=source_filter, exclude_sources=exclude_sources, role_filter=role_filter, limit=limit,
                 offset=offset, sort=sort, include_inactive=include_inactive, fields=fields, after_ts=after_ts, before_ts=before_ts,
-                session_ids=session_ids, compacted_in_session=sid, sender_scope=sender_scope))
+                session_ids=session_ids, compacted_in_session=sid, sender_scope=sender_scope, exclude_archived=exclude_archived))
         scope = self._backend.scope
         projection = _search_fields(fields)
         if not query or not query.strip():
@@ -579,7 +580,7 @@ class InMemorySessionSearch:
         pool = [row for rows in transcripts.values() for row in rows if _eligible(
             row, include_inactive=include_inactive or left_live is not None, source_filter=source_filter,
             exclude_sources=exclude_sources, role_filter=role_filter, after_ts=after_ts, before_ts=before_ts,
-            session_ids=session_ids, sender_scope=sender_scope) and (left_live is None or row.id in left_live) and (include_inactive or row.recallable)]
+            session_ids=session_ids, sender_scope=sender_scope, exclude_archived=exclude_archived) and (left_live is None or row.id in left_live) and (include_inactive or row.recallable)]
         tool_route = bool(role_filter) and "tool" in (role_filter or ())
         if tool_route:
             found = _tool_route(pool, text, sort, limit, offset)
@@ -604,10 +605,11 @@ class InMemorySessionSearch:
 
 def _eligible(row: _Row, *, include_inactive: bool, source_filter: Optional[Sequence[str]], exclude_sources: Optional[Sequence[str]],
               role_filter: Optional[Sequence[str]], after_ts: Optional[int], before_ts: Optional[int],
-              session_ids: Optional[Sequence[str]] = None, sender_scope: Optional[SenderScope] = None) -> bool:
+              session_ids: Optional[Sequence[str]] = None, sender_scope: Optional[SenderScope] = None, exclude_archived: bool = False) -> bool:
     """The filters every route shares (``_search_filter_clauses``); SQL NULL comparisons exclude a session without a source or start."""
     session = row.session
     checks = (
+        not exclude_archived or not session.archived,
         include_inactive or row.visibility is not RowVisibility.REWOUND,
         (row.display_kind or "") != "hidden",
         source_filter is None or session.source in source_filter,

@@ -471,3 +471,22 @@ def test_retry_deferred_search_recovery_is_false_with_nothing_deferred(backend, 
     assert store_a.search.retry_deferred_search_recovery() is False
     assert store_a.search.retry_deferred_search_recovery() is False
     assert ids(backend, scope_a, "web_search") == [rows[3]]
+
+
+@pytest.mark.parametrize("role, query", [("user", "needle"), ("tool", "needle"), ("user", "检索")])
+def test_archive_filter_precedes_limit(backend, scope_a, role, query):
+    from persistence.conversation.messages import NewMessage
+    from persistence.conversation.sessions import NewSession
+
+    store = backend.open(scope_a)
+    for i, sid in enumerate(("current", "retired")):
+        store.sessions.create(NewSession(sid, "cli"))
+        store.messages.append(sid, NewMessage(role, "needle 检索", T0 + i))
+    store.sessions.set_archived("retired", True)
+
+    def first(**filters):
+        return [hit.session_id for hit in store.search.search_messages(
+            query, role_filter=[role], sort=NEWEST, limit=1, **filters)]
+
+    assert first() == ["retired"]
+    assert first(exclude_archived=True) == ["current"]

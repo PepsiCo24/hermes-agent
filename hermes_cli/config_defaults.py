@@ -45,7 +45,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "session": SessionSection.defaults(),
     # allow_cross_profile: false = session_search neither reads other profiles from this one nor this one
     # from others. It limits that tool only; it does not isolate profiles (terminal/file tools still can).
-    "session_search": {"allow_cross_profile": True},
+    "session_search": {"allow_cross_profile": True, "exclude_archived": False},
     # Where the TUI/desktop gateway stages session file attachments (uploads, pasted
     # text). "hermes-home" (default) keeps <profile home>/attachments — the dir
     # container backends bind-mount, so @file: refs resolve in the sandbox (#76577).
